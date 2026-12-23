@@ -5,9 +5,33 @@ import { SESSION_COOKIE } from "./constants";
 import { prisma } from "./db";
 
 const SESSION_DAYS = 14;
+const MIN_SECRET_LENGTH = 32;
+
+const globalForSession = globalThis as unknown as { mavDevSessionSecret?: string };
+
+function getSessionSecret() {
+  const secret = process.env.SESSION_SECRET?.trim() ?? "";
+  const isProduction = process.env.NODE_ENV === "production";
+
+  if (isProduction) {
+    if (!secret || secret.length < MIN_SECRET_LENGTH) {
+      throw new Error(
+        "SESSION_SECRET is missing or shorter than 32 characters. Refusing to sign or verify sessions in production.",
+      );
+    }
+    return secret;
+  }
+
+  if (secret) return secret;
+
+  if (!globalForSession.mavDevSessionSecret) {
+    globalForSession.mavDevSessionSecret = randomBytes(32).toString("hex");
+  }
+  return globalForSession.mavDevSessionSecret;
+}
 
 export function hashToken(token: string) {
-  const secret = process.env.SESSION_SECRET || "dev-session-secret";
+  const secret = getSessionSecret();
   return createHash("sha256").update(`${secret}:${token}`).digest("hex");
 }
 

@@ -1,21 +1,25 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { requireUser } from "@/lib/auth";
+import { requireUser, canAccessJob } from "@/lib/auth";
 import { readUpload } from "@/lib/storage";
 
 export async function GET(_request: Request, context: { params: Promise<{ key: string[] }> }) {
-  await requireUser();
+  const user = await requireUser();
   const { key } = await context.params;
   const storageKey = key.join("/");
   if (!storageKey.startsWith("covers/")) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
+
   const job = await prisma.job.findFirst({
     where: { coverPhotoUrl: `/api/covers/${storageKey}` },
   });
-  const storageUrl = job ? storageKey : storageKey;
+  if (!job || !canAccessJob(user, job.id)) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+
   try {
-    const file = await readUpload(storageKey, storageUrl);
+    const file = await readUpload(storageKey, storageKey);
     const type = storageKey.endsWith(".png") ? "image/png" : "image/jpeg";
     return new NextResponse(file.body, {
       headers: {

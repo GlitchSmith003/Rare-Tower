@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { writeAudit } from "@/lib/audit";
 import { getRequestMeta } from "@/lib/request-meta";
 import { createSession, destroySession } from "@/lib/session";
+import { isLoginThrottled } from "@/lib/login-rate-limit";
 
 export type LoginState = { error?: string } | undefined;
 
@@ -18,6 +19,10 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
 
   if (!email || !password) {
     return { error: "Enter your email and password." };
+  }
+
+  if (await isLoginThrottled(email, ip)) {
+    return { error: "Too many sign-in attempts. Try again in 15 minutes." };
   }
 
   const user = await prisma.user.findUnique({ where: { email } });

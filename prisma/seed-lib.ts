@@ -21,9 +21,28 @@ async function ensureFolders(jobId: string) {
   }
 }
 
+function requireAdminCredentials() {
+  const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase() ?? "";
+  const adminPassword = process.env.ADMIN_PASSWORD ?? "";
+  const isProduction = process.env.NODE_ENV === "production";
+
+  if (!adminEmail || !adminPassword) {
+    throw new Error(
+      isProduction
+        ? "ADMIN_EMAIL and ADMIN_PASSWORD must be set in production before first-boot seed. Refusing to create an admin with a default password."
+        : "ADMIN_EMAIL and ADMIN_PASSWORD must be set before first-boot seed. Refusing to create an admin with a default password.",
+    );
+  }
+
+  if (adminPassword.length < 8) {
+    throw new Error("ADMIN_PASSWORD must be at least 8 characters.");
+  }
+
+  return { adminEmail, adminPassword };
+}
+
 export async function runSeed() {
-  const adminEmail = (process.env.ADMIN_EMAIL || "admin@maverickdesignandconstruction.com").toLowerCase();
-  const adminPassword = process.env.ADMIN_PASSWORD || "change-me-now";
+  const { adminEmail, adminPassword } = requireAdminCredentials();
   const passwordHash = await bcrypt.hash(adminPassword, 12);
 
   const admin = await prisma.user.upsert({

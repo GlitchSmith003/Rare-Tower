@@ -69,9 +69,9 @@ Uploads then go to Vercel Blob as private objects. The app still streams them th
 | Name | Required | Purpose |
 | --- | --- | --- |
 | `DATABASE_URL` | Yes | Postgres connection string |
-| `SESSION_SECRET` | Yes | Session token hashing |
-| `ADMIN_EMAIL` | First boot | Seed admin email |
-| `ADMIN_PASSWORD` | First boot | Seed admin password |
+| `SESSION_SECRET` | Yes | Session token hashing. Production refuses to start sessions unless this is at least 32 characters. |
+| `ADMIN_EMAIL` | First boot | Seed admin email. Required; there is no built-in default account. |
+| `ADMIN_PASSWORD` | First boot | Seed admin password. Required; production fails seed if it is missing. |
 | `BLOB_READ_WRITE_TOKEN` | Production | Vercel Blob read-write token |
 | `NEXT_PUBLIC_APP_URL` | Capacitor | Deployed app URL |
 

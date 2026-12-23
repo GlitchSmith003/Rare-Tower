@@ -5,33 +5,63 @@ import { SESSION_COOKIE } from "./constants";
 import { prisma } from "./db";
 
 const SESSION_DAYS = 14;
-const MIN_SECRET_LENGTH = 32;
+const SESSION_SECRET_KEY = "session_secret";
 
-const globalForSession = globalThis as unknown as { mavDevSessionSecret?: string };
+const globalForSession = globalThis as unknown as {
+  mavDevSessionSecret?: string;
+  mavPersistedSessionSecret?: string;
+  mavPersistedSessionSecretPromise?: Promise<string>;
+};
 
-function getSessionSecret() {
-  const secret = process.env.SESSION_SECRET?.trim() ?? "";
-  const isProduction = process.env.NODE_ENV === "production";
+async function loadOrCreatePersistedSecret() {
+  const existing = await prisma.appSetting.findUnique({
+    where: { key: SESSION_SECRET_KEY },
+  });
+  if (existing?.value) return existing.value;
 
-  if (isProduction) {
-    if (!secret || secret.length < MIN_SECRET_LENGTH) {
-      throw new Error(
-        "SESSION_SECRET is missing or shorter than 32 characters. Refusing to sign or verify sessions in production.",
-      );
-    }
-    return secret;
+  const generated = randomBytes(32).toString("hex");
+  try {
+    await prisma.appSetting.create({
+      data: { key: SESSION_SECRET_KEY, value: generated },
+    });
+    return generated;
+  } catch {
+    const raced = await prisma.appSetting.findUnique({
+      where: { key: SESSION_SECRET_KEY },
+    });
+    if (raced?.value) return raced.value;
+    throw new Error("Could not persist a session secret.");
   }
-
-  if (secret) return secret;
-
-  if (!globalForSession.mavDevSessionSecret) {
-    globalForSession.mavDevSessionSecret = randomBytes(32).toString("hex");
-  }
-  return globalForSession.mavDevSessionSecret;
 }
 
-export function hashToken(token: string) {
-  const secret = getSessionSecret();
+async function getSessionSecret() {
+  const secret = process.env.SESSION_SECRET?.trim() ?? "";
+  if (secret) return secret;
+
+  if (process.env.NODE_ENV !== "production") {
+    if (!globalForSession.mavDevSessionSecret) {
+      globalForSession.mavDevSessionSecret = randomBytes(32).toString("hex");
+    }
+    return globalForSession.mavDevSessionSecret;
+  }
+
+  if (globalForSession.mavPersistedSessionSecret) {
+    return globalForSession.mavPersistedSessionSecret;
+  }
+
+  globalForSession.mavPersistedSessionSecretPromise ??= loadOrCreatePersistedSecret().catch(
+    (error: unknown) => {
+      globalForSession.mavPersistedSessionSecretPromise = undefined;
+      throw error;
+    },
+  );
+  const persisted = await globalForSession.mavPersistedSessionSecretPromise;
+  globalForSession.mavPersistedSessionSecret = persisted;
+  return persisted;
+}
+
+export async function hashToken(token: string) {
+  const secret = await getSessionSecret();
   return createHash("sha256").update(`${secret}:${token}`).digest("hex");
 }
 
@@ -44,7 +74,7 @@ export async function createSession(userId: string, ip?: string, userAgent?: str
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
   await prisma.session.create({
     data: {
-      tokenHash: hashToken(token),
+      tokenHash: await hashToken(token),
       userId,
       expiresAt,
       ip,
@@ -65,7 +95,7 @@ export async function destroySession() {
   const store = await cookies();
   const token = store.get(SESSION_COOKIE)?.value;
   if (token) {
-    await prisma.session.deleteMany({ where: { tokenHash: hashToken(token) } });
+    await prisma.session.deleteMany({ where: { tokenHash: await hashToken(token) } });
   }
   store.set(SESSION_COOKIE, "", {
     httpOnly: true,
@@ -82,7 +112,7 @@ export async function readSessionUser() {
   if (!token) return null;
 
   const session = await prisma.session.findUnique({
-    where: { tokenHash: hashToken(token) },
+    where: { tokenHash: await hashToken(token) },
     include: {
       user: {
         include: { assignments: true },

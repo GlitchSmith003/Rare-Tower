@@ -1,0 +1,205 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  MANAGER
+  FIELD
+}
+
+enum JobStatus {
+  PLANNING
+  ACTIVE
+  ON_HOLD
+  COMPLETE
+  ARCHIVED
+}
+
+enum EventCategory {
+  INSPECTION
+  CONCRETE_POUR
+  DELIVERY
+  SUB_SCHEDULE
+  WALKTHROUGH
+  MILESTONE
+}
+
+enum EventStatus {
+  SCHEDULED
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETE
+  CANCELLED
+}
+
+enum ContactCategory {
+  SUBCONTRACTOR
+  SUPPLIER
+  INSPECTOR
+  ARCHITECT
+  CLIENT
+  INTERNAL_CREW
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  fullName     String
+  role         Role
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  sessions     Session[]
+  assignments  JobAssignment[]
+  uploads      Document[]
+  createdEvents CalendarEvent[] @relation("EventCreator")
+  auditLogs    AuditLog[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  ip        String?
+  userAgent String?
+
+  @@index([userId])
+}
+
+model Job {
+  id            String    @id @default(cuid())
+  name          String
+  slug          String    @unique
+  address       String    @default("")
+  client        String    @default("")
+  status        JobStatus @default(ACTIVE)
+  color         String
+  coverPhotoUrl String?
+  archived      Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  assignments JobAssignment[]
+  events      CalendarEvent[]
+  folders     DocumentFolder[]
+  documents   Document[]
+  contacts    ContactJob[]
+  auditLogs   AuditLog[]
+}
+
+model JobAssignment {
+  userId String
+  jobId  String
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job    Job  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@id([userId, jobId])
+}
+
+model CalendarEvent {
+  id                String        @id @default(cuid())
+  jobId             String
+  job               Job           @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  title             String
+  category          EventCategory
+  date              DateTime      @db.Date
+  startTime         String?
+  endTime           String?
+  notes             String        @default("")
+  assignedContactId String?
+  assignedContact   Contact?      @relation(fields: [assignedContactId], references: [id], onDelete: SetNull)
+  status            EventStatus   @default(SCHEDULED)
+  createdById       String?
+  createdBy         User?         @relation("EventCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@index([jobId, date])
+}
+
+model Contact {
+  id          String          @id @default(cuid())
+  name        String
+  company     String          @default("")
+  trade       String          @default("")
+  category    ContactCategory
+  phone       String          @default("")
+  email       String          @default("")
+  notes       String          @default("")
+  companyWide Boolean         @default(false)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  jobs   ContactJob[]
+  events CalendarEvent[]
+}
+
+model ContactJob {
+  contactId String
+  jobId     String
+  contact   Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  job       Job     @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@id([contactId, jobId])
+}
+
+model DocumentFolder {
+  id        String     @id @default(cuid())
+  jobId     String
+  job       Job        @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  name      String
+  slug      String
+  sortOrder Int        @default(0)
+  documents Document[]
+
+  @@unique([jobId, slug])
+}
+
+model Document {
+  id           String         @id @default(cuid())
+  jobId        String
+  job          Job            @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  folderId     String
+  folder       DocumentFolder @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  name         String
+  mimeType     String
+  size         Int
+  storageKey   String
+  storageUrl   String
+  uploadedById String?
+  uploadedBy   User?          @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime       @default(now())
+
+  @@index([jobId, folderId])
+  @@index([name])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  action    String
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  email     String?
+  jobId     String?
+  job       Job?     @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  ip        String?
+  userAgent String?
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([action])
+  @@index([userId])
+  @@index([jobId])
+}

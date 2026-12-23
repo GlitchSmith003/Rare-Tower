@@ -1,0 +1,15 @@
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: maverick
+      POSTGRES_PASSWORD: maverick
+      POSTGRES_DB: maverick
+    ports:
+      - "5432:5432"
+    volumes:
+      - maverick_pg:/var/lib/postgresql/data
+
+volumes:
+  maverick_pg:

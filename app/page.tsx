@@ -1,5 +1,5 @@
-import { Climb } from "@/components/climb";
+import { redirect } from "next/navigation";
 
-export default function Home() {
-  return <Climb />;
+export default function HomePage() {
+  redirect("/calendar");
 }
